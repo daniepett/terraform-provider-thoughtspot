@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"os"
+	"strconv"
 
 	"terraform-provider-thoughtspot/pkg/datasources"
 	"terraform-provider-thoughtspot/pkg/resources"
@@ -38,7 +39,8 @@ type thoughtspotProviderModel struct {
 	Host          types.String `tfsdk:"host"`
 	Username      types.String `tfsdk:"username"`
 	Password      types.String `tfsdk:"password"`
-	OrgIdentifier types.String `tfsdk:"org_identifier"`
+	OrgIdentifier     types.String `tfsdk:"org_identifier"`
+	ValidityTimeInSec types.Int32  `tfsdk:"validity_time_in_sec"`
 }
 
 func (p *thoughtspotProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -60,6 +62,10 @@ func (p *thoughtspotProvider) Schema(_ context.Context, _ provider.SchemaRequest
 			},
 			"org_identifier": schema.StringAttribute{
 				Required: true,
+			},
+			"validity_time_in_sec": schema.Int32Attribute{
+				Optional:    true,
+				Description: "Token validity time in seconds. Defaults to 3600.",
 			},
 		},
 	}
@@ -95,6 +101,23 @@ func (p *thoughtspotProvider) Configure(ctx context.Context, req provider.Config
 
 	if !config.OrgIdentifier.IsNull() {
 		org_identifier = config.OrgIdentifier.ValueString()
+	}
+
+	var validity_time_in_sec int32 = 3600
+	if v := os.Getenv("THOUGHTSPOT_VALIDITY_TIME_IN_SEC"); v != "" {
+		parsed, err := strconv.ParseInt(v, 10, 32)
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("validity_time_in_sec"),
+				"Invalid ValidityTimeInSec",
+				"The THOUGHTSPOT_VALIDITY_TIME_IN_SEC environment variable must be a valid integer: "+err.Error(),
+			)
+		} else {
+			validity_time_in_sec = int32(parsed)
+		}
+	}
+	if !config.ValidityTimeInSec.IsNull() && !config.ValidityTimeInSec.IsUnknown() {
+		validity_time_in_sec = config.ValidityTimeInSec.ValueInt32()
 	}
 
 	// If any of the expected configurations are missing, return
@@ -145,7 +168,7 @@ func (p *thoughtspotProvider) Configure(ctx context.Context, req provider.Config
 	}
 
 	// Create a new Thoughtspot Client using the configuration values
-	client, err := thoughtspot.NewClient(&host, &username, &password, &org_identifier)
+	client, err := thoughtspot.NewClient(&host, &username, &password, &org_identifier, &validity_time_in_sec)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Unable to Thoughtspot Client",
